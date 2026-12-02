@@ -31,6 +31,18 @@ func TestCatalogDeclaresColumns(t *testing.T) {
 	for _, s := range doc.Schemas {
 		byKind[s.Kind] = s.DefaultColumns
 	}
+	for _, s := range doc.Schemas {
+		if s.Kind != "ai.model" {
+			continue
+		}
+		found := false
+		for _, f := range s.Fields {
+			found = found || (f.Name == "contextLimit" && f.Type == "int")
+		}
+		if !found {
+			t.Errorf("ai.model schema lacks contextLimit")
+		}
+	}
 	for _, kind := range []string{"ai.harness", "ai.provider", "ai.model", "ai.skill", "ai.agent", "ai.mcp", "ai.mcp-tool", "ai.quota"} {
 		if len(byKind[kind]) == 0 {
 			t.Errorf("schema %s missing default columns", kind)
@@ -135,6 +147,39 @@ func TestContextWindowAndTokens(t *testing.T) {
 	} {
 		if got := tokens(contextWindow(c.meta)); got != c.want {
 			t.Errorf("tokens(%v) = %q, want %q", c.meta, got, c.want)
+		}
+	}
+}
+
+// The model brief carries contextLimit for each spelling of the catalog's
+// context window, and omits it when the catalog does not state one.
+func TestModelBriefContextLimit(t *testing.T) {
+	for _, c := range []struct {
+		meta map[string]any
+		want float64
+	}{
+		{map[string]any{"contextWindow": 200000.0}, 200000},
+		{map[string]any{"context_window": int64(272000)}, 272000},
+		{map[string]any{"limit": map[string]any{"context": json.Number("1048576")}}, 1048576},
+		{map[string]any{}, 0},
+		{nil, 0},
+	} {
+		b, err := brief("model", Model{ID: "x", Harness: "h", Name: "n", Metadata: c.meta})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(b)
+		var m map[string]any
+		_ = json.Unmarshal(raw, &m)
+		got, ok := m["contextLimit"]
+		if c.want == 0 {
+			if ok {
+				t.Errorf("meta %v: contextLimit %v, want absent", c.meta, got)
+			}
+			continue
+		}
+		if got != c.want {
+			t.Errorf("meta %v: contextLimit %v, want %v", c.meta, got, c.want)
 		}
 	}
 }

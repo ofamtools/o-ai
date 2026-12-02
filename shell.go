@@ -4,11 +4,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime/debug"
 	"strings"
 )
 
-// Version is the application and catalog version.
-const Version = "0.2.0"
+// Version is the application and catalog version: the module tag from the
+// build info (go install ...@vX.Y.Z), a -ldflags "-X" override, or the
+// source fallback for a plain local build.
+var Version = buildVersion("0.2.0")
+
+func buildVersion(fallback string) string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		if v := strings.TrimPrefix(bi.Main.Version, "v"); v != "" && v != "(devel)" && !strings.Contains(v, "+dirty") {
+			return v
+		}
+	}
+	return fallback
+}
 
 // Namespace is the singular namespace o-ai declares.
 const Namespace = "ai"
@@ -19,10 +31,11 @@ var nouns = append(append([]string{}, categories...), "inventory", "quota", "ses
 // nounSpec describes what a noun's list/state projections omit or keep and
 // what costly collection parts they need.
 type nounSpec struct {
-	omit  []string
-	brief []string // a state row's data: these keys of the record; none keeps the lean record
-	need  Need
-	live  bool // fetched on every call, outside the inventory (quota.go); not in the state
+	omit   []string
+	brief  []string                   // a state row's data: these keys of the record; none keeps the lean record
+	derive func(v any) map[string]any // keys computed from the record, added to the brief only when present
+	need   Need
+	live   bool // fetched on every call, outside the inventory (quota.go); not in the state
 }
 
 var catalogs = Need{Catalogs: true}
@@ -32,7 +45,7 @@ var catalogs = Need{Catalogs: true}
 var specs = map[string]nounSpec{
 	"harness":   {omit: []string{"settings"}, brief: []string{"id", "installed", "configured", "executable", "processStatus", "catalogStatus"}, need: needAll},
 	"provider":  {omit: []string{"models"}, brief: []string{"harness", "slug", "access"}, need: catalogs},
-	"model":     {omit: []string{"metadata"}, brief: []string{"harness", "provider", "name", "cliSlug"}, need: catalogs},
+	"model":     {omit: []string{"metadata"}, brief: []string{"harness", "provider", "name", "cliSlug"}, derive: modelDerived, need: catalogs},
 	"thinking":  {brief: []string{"slug", "harness", "provider", "cliSlug"}, need: catalogs},
 	"skill":     {omit: []string{"content"}, brief: resourceBrief},
 	"agent":     {omit: []string{"content"}, brief: resourceBrief, need: Need{RuntimeAgents: true}},
@@ -81,7 +94,37 @@ func brief(noun string, v any) (any, error) {
 			out["description"], _ = json.Marshal(s)
 		}
 	}
+	if d := specs[noun].derive; d != nil {
+		for k, v := range d(v) {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = raw
+		}
+	}
 	return out, nil
+}
+
+// modelDerived gives a model's contextLimit, the context window its catalog
+// states; absent when the catalog does not say (never guessed).
+func modelDerived(v any) map[string]any {
+	var m Model
+	switch x := v.(type) {
+	case Model:
+		m = x
+	case *Model:
+		if x == nil {
+			return nil
+		}
+		m = *x
+	default:
+		return nil
+	}
+	if n := contextWindow(m.Metadata); n > 0 {
+		return map[string]any{"contextLimit": n}
+	}
+	return nil
 }
 
 // lean is a record as a list row carries it: its JSON without the noun's

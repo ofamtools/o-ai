@@ -153,6 +153,7 @@ func aiManifest() *oden.ExtManifest {
 					{Name: "name", Type: "string", Description: "Display name"},
 					{Name: "cliSlug", Type: "string", Description: "CLI model identifier"},
 					{Name: "access", Type: "string", Description: "Access mode"},
+					{Name: "contextLimit", Type: "int", Description: "Context window in tokens, when the model catalog states it"},
 				},
 			},
 			{
