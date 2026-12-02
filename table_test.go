@@ -183,3 +183,17 @@ func TestModelBriefContextLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveVersion(t *testing.T) {
+	for _, c := range []struct{ linked, build, want string }{
+		{"v1.2.3", "v0.9.0", "1.2.3"},
+		{"", "v1.2.0", "1.2.0"},
+		{"", "(devel)", "fb"},
+		{"", "v1.2.0+dirty", "fb"},
+		{"", "", "fb"},
+	} {
+		if got := resolveVersion(c.linked, c.build, "fb"); got != c.want {
+			t.Errorf("resolveVersion(%q,%q) = %q, want %q", c.linked, c.build, got, c.want)
+		}
+	}
+}

@@ -8,16 +8,35 @@ import (
 	"strings"
 )
 
-// Version is the application and catalog version: the module tag from the
-// build info (go install ...@vX.Y.Z), a -ldflags "-X" override, or the
-// source fallback for a plain local build.
-var Version = buildVersion("0.2.0")
+// defaultVersion is the source fallback for a build with no tag.
+const defaultVersion = "0.2.0"
 
-func buildVersion(fallback string) string {
+// Version is the application and catalog version. It is empty in source so
+// -ldflags "-X main.Version=..." can set it at link time; init resolves it
+// once: the linked value, else the module tag from the build info, else
+// defaultVersion.
+var Version = ""
+
+func init() {
+	Version = resolveVersion(Version, buildInfoVersion(), defaultVersion)
+}
+
+func buildInfoVersion() string {
 	if bi, ok := debug.ReadBuildInfo(); ok {
-		if v := strings.TrimPrefix(bi.Main.Version, "v"); v != "" && v != "(devel)" && !strings.Contains(v, "+dirty") {
-			return v
-		}
+		return bi.Main.Version
+	}
+	return ""
+}
+
+// resolveVersion picks the linked version (leading "v" trimmed) when set,
+// else the build-info version unless it is empty, "(devel)" or dirty, else
+// the fallback.
+func resolveVersion(linked, build, fallback string) string {
+	if v := strings.TrimPrefix(linked, "v"); v != "" {
+		return v
+	}
+	if v := strings.TrimPrefix(build, "v"); v != "" && v != "(devel)" && !strings.Contains(v, "+dirty") {
+		return v
 	}
 	return fallback
 }
